@@ -400,6 +400,108 @@ function assertBoundedData(value, label) {
 	return { dataSize, dataNodes };
 }
 
+function cloneValue(value, seen = new Map()) {
+	if (value === null || (typeof value !== "object" && typeof value !== "function")) {
+		if (typeof value === "symbol") {
+			throw createDataCloneError(value);
+		}
+		return value;
+	}
+	if (typeof value === "function") {
+		throw createDataCloneError(value);
+	}
+	if (seen.has(value)) {
+		return seen.get(value);
+	}
+
+	let cloned;
+	if (Array.isArray(value)) {
+		cloned = new Array(value.length);
+		seen.set(value, cloned);
+		for (const key of Object.keys(value)) {
+			Object.defineProperty(cloned, key, {
+				value: cloneValue(value[key], seen),
+				enumerable: true,
+				configurable: true,
+				writable: true,
+			});
+		}
+		return cloned;
+	}
+	if (value instanceof Date) {
+		cloned = new Date(value.getTime());
+		seen.set(value, cloned);
+		return cloned;
+	}
+	if (value instanceof RegExp) {
+		cloned = new RegExp(value.source, value.flags);
+		seen.set(value, cloned);
+		return cloned;
+	}
+	if (value instanceof Map) {
+		cloned = new Map();
+		seen.set(value, cloned);
+		Map.prototype.forEach.call(value, (item, key) => cloned.set(cloneValue(key, seen), cloneValue(item, seen)));
+		return cloned;
+	}
+	if (value instanceof Set) {
+		cloned = new Set();
+		seen.set(value, cloned);
+		Set.prototype.forEach.call(value, (item) => cloned.add(cloneValue(item, seen)));
+		return cloned;
+	}
+	if (value instanceof ArrayBuffer) {
+		cloned = value.slice(0);
+		seen.set(value, cloned);
+		return cloned;
+	}
+	if (ArrayBuffer.isView(value)) {
+		const buffer = cloneValue(value.buffer, seen);
+		if (value instanceof DataView) {
+			cloned = new DataView(buffer, value.byteOffset, value.byteLength);
+		} else {
+			cloned = new value.constructor(buffer, value.byteOffset, value.length);
+		}
+		seen.set(value, cloned);
+		return cloned;
+	}
+	if (
+		value instanceof Promise ||
+		value instanceof WeakMap ||
+		value instanceof WeakSet ||
+		(typeof WeakRef === "function" && value instanceof WeakRef) ||
+		(typeof FinalizationRegistry === "function" && value instanceof FinalizationRegistry)
+	) {
+		throw createDataCloneError(value);
+	}
+
+	cloned = {};
+	seen.set(value, cloned);
+	for (const key of Object.keys(value)) {
+		Object.defineProperty(cloned, key, {
+			value: cloneValue(value[key], seen),
+			enumerable: true,
+			configurable: true,
+			writable: true,
+		});
+	}
+	return cloned;
+}
+
+function createDataCloneError(value) {
+	const description = typeof value === "function" ? Function.prototype.toString.call(value) : "Value";
+	const error = new Error(`${description} could not be cloned.`);
+	error.name = "DataCloneError";
+	return error;
+}
+
+function cloneData(value) {
+	if (typeof globalThis.structuredClone === "function") {
+		return globalThis.structuredClone(value);
+	}
+	return cloneValue(value);
+}
+
 const BINARY_OPERATION_MAP = new Map([
 	["+", (a, b) => a + b],
 	["-", (a, b) => a - b],
@@ -553,7 +655,7 @@ export class Evaluator {
 		let clonedVariables = EMPTY_CONTEXT;
 		if (variables !== EMPTY_CONTEXT) {
 			assertBoundedData(variables, "Evaluation context");
-			clonedVariables = structuredClone(variables);
+			clonedVariables = cloneData(variables);
 		}
 		this.scopes = [clonedVariables, getGlobalScope()].filter((scope) => scope !== null && scope !== undefined);
 		this.source = undefined;
@@ -674,7 +776,7 @@ export class Evaluator {
 		// internals, and it rejects WeakRef/FinalizationRegistry/Proxy and
 		// other host-only objects.
 		try {
-			return structuredClone(result);
+			return cloneData(result);
 		} catch (error) {
 			if (error && error.name === "DataCloneError") {
 				throw new Error(renderErrorMessage(ERROR_MESSAGES.IS_NOT_ALLOWED, ["Returning non-cloneable values from expressions"]));

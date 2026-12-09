@@ -893,6 +893,41 @@ describe("Variables and Context", () => {
 		assert.equal(evaluator.evaluate("b.c"), 2);
 	});
 
+	test("Should clone context and results without structuredClone", () => {
+		const structuredCloneDescriptor = Object.getOwnPropertyDescriptor(globalThis, "structuredClone");
+		Object.defineProperty(globalThis, "structuredClone", { configurable: true, value: undefined });
+
+		try {
+			const context = {
+				nested: { value: 1 },
+				map: new Map([["key", 1]]),
+				date: new Date(0),
+				expression: /ab+c/g,
+			};
+			context.self = context;
+			const local = new Evaluator(context);
+
+			context.nested.value = 2;
+			const result = local.evaluate("self");
+			result.nested.value = 3;
+
+			assert.equal(local.evaluate("nested.value"), 1);
+			assert.equal(result.self, result);
+			assert.equal(local.evaluate("map").get("key"), 1);
+			assert.equal(local.evaluate("date").getTime(), 0);
+			assert.equal(local.evaluate("expression").toString(), "/ab+c/g");
+			assert.throws(() => local.evaluate("[() => 1]"), {
+				message: "Returning non-cloneable values from expressions is not allowed",
+			});
+		} finally {
+			if (structuredCloneDescriptor) {
+				Object.defineProperty(globalThis, "structuredClone", structuredCloneDescriptor);
+			} else {
+				delete globalThis.structuredClone;
+			}
+		}
+	});
+
 	test("Should handle context when it's not cloneable", () => {
 		assert.throws(() => new Evaluator({ foo: (x) => x }), { message: "(x) => x could not be cloned." });
 	});
