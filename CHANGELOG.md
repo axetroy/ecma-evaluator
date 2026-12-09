@@ -1,5 +1,11 @@
 # ecma-evaluator
 
+## 2.1.2
+
+### Patch Changes
+
+- 76b1ee7: bump
+
 ## 2.1.1
 
 ### Patch Changes
