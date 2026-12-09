@@ -893,9 +893,12 @@ describe("Variables and Context", () => {
 		assert.equal(evaluator.evaluate("b.c"), 2);
 	});
 
-	test("Should clone context and results without structuredClone", () => {
-		const structuredCloneDescriptor = Object.getOwnPropertyDescriptor(globalThis, "structuredClone");
-		Object.defineProperty(globalThis, "structuredClone", { configurable: true, value: undefined });
+	test("Should clone context and results without globalThis or structuredClone", () => {
+		const hostGlobal = globalThis;
+		const globalThisDescriptor = Object.getOwnPropertyDescriptor(hostGlobal, "globalThis");
+		const structuredCloneDescriptor = Object.getOwnPropertyDescriptor(hostGlobal, "structuredClone");
+		Object.defineProperty(hostGlobal, "structuredClone", { configurable: true, value: undefined });
+		Object.defineProperty(hostGlobal, "globalThis", { configurable: true, value: undefined });
 
 		try {
 			const context = {
@@ -920,10 +923,15 @@ describe("Variables and Context", () => {
 				message: "Returning non-cloneable values from expressions is not allowed",
 			});
 		} finally {
-			if (structuredCloneDescriptor) {
-				Object.defineProperty(globalThis, "structuredClone", structuredCloneDescriptor);
+			if (globalThisDescriptor) {
+				Object.defineProperty(hostGlobal, "globalThis", globalThisDescriptor);
 			} else {
-				delete globalThis.structuredClone;
+				delete hostGlobal.globalThis;
+			}
+			if (structuredCloneDescriptor) {
+				Object.defineProperty(hostGlobal, "structuredClone", structuredCloneDescriptor);
+			} else {
+				delete hostGlobal.structuredClone;
 			}
 		}
 	});

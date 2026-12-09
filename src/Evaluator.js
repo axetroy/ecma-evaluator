@@ -496,10 +496,27 @@ function createDataCloneError(value) {
 }
 
 function cloneData(value) {
-	if (typeof globalThis.structuredClone === "function") {
-		return globalThis.structuredClone(value);
+	const hostGlobal = getHostGlobal();
+	if (typeof hostGlobal.structuredClone === "function") {
+		return hostGlobal.structuredClone(value);
 	}
 	return cloneValue(value);
+}
+
+function getHostGlobal() {
+	if (typeof globalThis !== "undefined") {
+		return globalThis;
+	}
+	if (typeof global !== "undefined") {
+		return global;
+	}
+	if (typeof window !== "undefined") {
+		return window;
+	}
+	if (typeof self !== "undefined") {
+		return self;
+	}
+	return Object.create(null);
 }
 
 const BINARY_OPERATION_MAP = new Map([
@@ -530,6 +547,7 @@ const BINARY_OPERATION_MAP = new Map([
 function createGlobalScope() {
 	const scope = Object.create(null);
 	const { builtin } = globals;
+	const hostGlobal = getHostGlobal();
 
 	// Allowlist: expose a builtin only when the host actually provides it and
 	// it is not explicitly denied. A missing global (e.g. BigInt64Array on an
@@ -543,7 +561,7 @@ function createGlobalScope() {
 		if (NON_SANDBOX_GLOBALS.has(key)) {
 			continue;
 		}
-		if (!Object.hasOwn(globalThis, key)) {
+		if (!Object.hasOwn(hostGlobal, key)) {
 			continue;
 		}
 
@@ -551,7 +569,7 @@ function createGlobalScope() {
 		const isWritable = builtin[key];
 
 		Object.defineProperty(scope, key, {
-			value: globalThis[key],
+			value: hostGlobal[key],
 			writable: isWritable,
 			enumerable: false,
 			configurable: false,
@@ -603,9 +621,10 @@ const getBlockedMethods = (() => {
 		if (BLOCKED_METHODS) return BLOCKED_METHODS;
 
 		const map = new Map();
+		const hostGlobal = getHostGlobal();
 		for (const path of blockedMethods) {
 			const [object, ...properties] = path.split(".");
-			let current = globalThis[object];
+			let current = hostGlobal[object];
 			for (const prop of properties) {
 				if (current && Object.hasOwn(current, prop)) {
 					current = current[prop];
